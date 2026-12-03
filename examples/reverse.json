@@ -1,0 +1,104 @@
+{
+  "scenario": "A reverse-authorized certificate lets the probe reading reach the reference instrument backwards through C-REV, while C-FWD reaches it forwards. Both routes terminate at 293.15 K; the signed proof must show the adopted direction and calibration range of each step.",
+  "records": [
+    {
+      "resource": "labs",
+      "body": {
+        "id": "review",
+        "name": "Orchard Metrology"
+      }
+    },
+    {
+      "resource": "labs",
+      "body": {
+        "id": "juniper",
+        "name": "Juniper Calibration"
+      }
+    },
+    {
+      "resource": "instruments",
+      "body": {
+        "id": "probe",
+        "lab": "review",
+        "unit": "K",
+        "min": "280",
+        "max": "320"
+      }
+    },
+    {
+      "resource": "instruments",
+      "body": {
+        "id": "reference",
+        "lab": "juniper",
+        "unit": "K",
+        "min": "240",
+        "max": "390"
+      }
+    },
+    {
+      "resource": "recognitions",
+      "body": {
+        "id": "review-juniper",
+        "acceptor": "review",
+        "issuer": "juniper",
+        "dimension": "temperature",
+        "from": "2026-01-01T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z"
+      }
+    },
+    {
+      "resource": "certificates",
+      "body": {
+        "id": "C-FWD",
+        "source": "probe",
+        "target": "reference",
+        "issuer": "juniper",
+        "input_unit": "K",
+        "output_unit": "K",
+        "min": "250",
+        "max": "370",
+        "scale": "1",
+        "offset": "0",
+        "standard_uncertainty": "0.01",
+        "from": "2026-01-01T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z"
+      }
+    },
+    {
+      "resource": "certificates",
+      "body": {
+        "id": "C-REV",
+        "source": "reference",
+        "target": "probe",
+        "issuer": "juniper",
+        "input_unit": "K",
+        "output_unit": "K",
+        "min": "250",
+        "max": "370",
+        "scale": "2",
+        "offset": "-293.15",
+        "standard_uncertainty": "0.02",
+        "reverse_allowed": true,
+        "from": "2026-01-01T00:00:00Z",
+        "until": "2027-01-01T00:00:00Z"
+      }
+    },
+    {
+      "resource": "readings",
+      "body": {
+        "id": "run-rev",
+        "instrument": "probe",
+        "unit": "K",
+        "value": "293.15",
+        "standard_uncertainty": "0.05",
+        "observed_at": "2026-06-01T08:00:00Z"
+      }
+    }
+  ],
+  "query": {
+    "reading": "run-rev",
+    "target": "reference",
+    "acceptor": "review",
+    "at": "2026-06-02T00:00:00Z"
+  }
+}

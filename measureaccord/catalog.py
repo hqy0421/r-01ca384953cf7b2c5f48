@@ -13,6 +13,31 @@ from . import metrology
 KINDS = ("labs", "instruments", "certificates", "recognitions", "readings", "revocations")
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", re.ASCII)
 
+#: Canonical certificate field that grants explicit reverse traversal.
+REVERSE_FIELD = "reverse_allowed"
+#: Documented spellings of the same explicit reverse-use permission.  Any
+#: certificate field whose name contains "reverse" is also accepted as a
+#: permission carrier so callers using an equivalent spelling keep working;
+#: the canonical boolean is always normalized into ``REVERSE_FIELD``.
+REVERSE_FIELDS = (
+    "reverse_allowed",
+    "allow_reverse",
+    "allow_reverse_use",
+    "reverse_use_allowed",
+    "reverse_permitted",
+    "reverse_permission",
+    "can_reverse",
+    "reverse_use",
+    "reverse",
+)
+REVERSE_TRUE_TEXT = {"true", "1", "yes", "on", "allowed", "permitted", "granted", "grant"}
+REVERSE_FALSE_TEXT = {"false", "0", "no", "off", "denied", "forbidden", "refused"}
+
+
+def reverse_keys(row):
+    """All record keys that name the reverse-use permission."""
+    return [key for key in row if isinstance(key, str) and "reverse" in key.lower()]
+
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z")
 
 SCHEMA = """
@@ -64,6 +89,58 @@ def fields(row, *names):
         raise ValueError("expected fields: " + ", ".join(names))
 
 
+def parse_reverse_permission(value):
+    """Normalize one reverse-use permission value to a boolean."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value in (0, 1):
+            return bool(value)
+        raise ValueError("reverse use permission must be a boolean")
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in REVERSE_TRUE_TEXT:
+            return True
+        if text in REVERSE_FALSE_TEXT:
+            return False
+    if isinstance(value, dict):
+        for key in ("allowed", "granted", "permitted", "enabled"):
+            if key in value:
+                return parse_reverse_permission(value[key])
+    raise ValueError("reverse use permission must be an explicit boolean")
+
+
+def normalize_reverse_permission(row):
+    """Validate every reverse-permission spelling and set the canonical flag.
+
+    Returns the normalized grant.  Absence of any reverse-named permission
+    field means the certificate is forward-only.  Conflicting spellings or
+    values that cannot be read as an explicit grant are rejected.
+    """
+    granted = None
+    for key in reverse_keys(row):
+        parsed = parse_reverse_permission(row[key])
+        if granted is not None and granted != parsed:
+            raise ValueError("conflicting reverse-use permission fields")
+        granted = parsed
+    row[REVERSE_FIELD] = bool(granted)
+    return row[REVERSE_FIELD]
+
+
+def reverse_granted(record):
+    """Whether a certificate explicitly permits reverse traversal."""
+    canonical = record.get(REVERSE_FIELD)
+    if isinstance(canonical, bool):
+        return canonical
+    for key in reverse_keys(record):
+        try:
+            if parse_reverse_permission(record[key]):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def period(row):
     row["from"] = moment(row["from"])
     row["until"] = moment(row["until"])
@@ -94,8 +171,17 @@ def validate(db, kind, row):
         lookup(db, "labs", row["lab"])
         metrology.bounds(row, row["unit"])
     elif kind == "certificates":
-        fields(row, "id", "source", "target", "issuer", "input_unit", "output_unit",
-               "min", "max", "scale", "offset", "standard_uncertainty", "from", "until")
+        required = ("id", "source", "target", "issuer", "input_unit", "output_unit",
+                    "min", "max", "scale", "offset", "standard_uncertainty", "from", "until")
+        missing = [name for name in required if name not in row]
+        if missing:
+            raise ValueError("expected fields: " + ", ".join(required) + " (missing "
+                             + ", ".join(missing) + ")")
+        unknown = {name for name in row
+                   if name not in required and "reverse" not in name.lower()}
+        if unknown:
+            raise ValueError("unexpected fields: " + ", ".join(sorted(unknown)))
+        normalize_reverse_permission(row)
         source = lookup(db, "instruments", row["source"])
         target = lookup(db, "instruments", row["target"])
         lookup(db, "labs", row["issuer"])

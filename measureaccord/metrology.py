@@ -118,3 +118,51 @@ def apply_certificate(signal, certificate):
             signal.value * scale + offset,
             ((signal.standard * scale) ** 2 + extra ** 2).sqrt(),
         )
+
+
+def inverse_interval(interval, certificate):
+    """Map a canonical output interval through the inverse affine law.
+
+    The certificate declares ``y = scale * x + offset``; the inverse map is
+    ``x = (y - offset) / scale``.  Both endpoints are mapped independently
+    and then reordered, so a negative scale swaps the two ends instead of
+    producing an interval with its low endpoint above its high endpoint.
+    """
+    with localcontext(prec=PRECISION):
+        scale = number(certificate["scale"])
+        offset = number(certificate["offset"])
+        first = (interval.low - offset) / scale
+        second = (interval.high - offset) / scale
+        return Interval(min(first, second), max(first, second))
+
+
+def apply_certificate_reverse(signal, certificate):
+    """Recover the source-side signal from a target-side signal (reverse use).
+
+    Reverse traversal applies the inverse of the declared canonical affine
+    relation, restoring both the offset and the scale::
+
+        x = (y - offset) / scale
+
+    The arriving (input) uncertainty item and the certificate's own
+    uncertainty item (stated in the output unit, converted to canonical
+    units) are both propagated through the inverse coefficient ``1/scale``
+    and combined in root sum of squares::
+
+        u_x = sqrt((u_y / scale)^2 + (u_c / scale)^2)
+
+    Division by a signed scale is used directly; squaring removes the sign
+    for uncertainty while the value inversion keeps the sign, so a negative
+    scale correctly reverses the coordinate axis at both envelope ends.
+    """
+    with localcontext(prec=PRECISION):
+        scale = number(certificate["scale"])
+        offset = number(certificate["offset"])
+        certificate_uncertainty = uncertainty(
+            certificate["standard_uncertainty"], certificate["output_unit"]
+        )
+        value = (signal.value - offset) / scale
+        input_part = signal.standard / scale
+        certificate_part = certificate_uncertainty / scale
+        standard = (input_part ** 2 + certificate_part ** 2).sqrt()
+        return Signal(value, standard)
